@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PharmaSim: live pharmacokinetic simulator</title>
+<meta name="claude:search" content="PharmaSim is an interactive pharmacokinetic simulator. You change dose, route, body model and numerical solver and watch the drug concentration curve and effect curve update live. It looks like a lab notebook with charts. Also known as a drug dose simulator or PK/PD calculator.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f3eee4;--card:#fbf8f2;--ink:#1c2321;--mute:#6b726d;--line:#d9d2c3;--c1:#c4412a;--c2:#1d6b66;--band:rgba(29,107,102,.12);--c3:#8a6d2f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#141816;--card:#1b201e;--ink:#e8e4da;--mute:#8e968f;--line:#2e3532;--c1:#ff7a5c;--c2:#4fc1b8;--band:rgba(79,193,184,.14);--c3:#d7b25a}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#141816;--card:#1b201e;--ink:#e8e4da;--mute:#8e968f;--line:#2e3532;--c1:#ff7a5c;--c2:#4fc1b8;--band:rgba(79,193,184,.14);--c3:#d7b25a}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Fraunces",Georgia,serif;line-height:1.5}
+.mono,label,select,input,.k{font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace}
+header{padding:40px 24px 8px;max-width:1240px;margin:0 auto}
+h1{font-size:clamp(34px,6vw,64px);line-height:1;margin:0;font-weight:600;letter-spacing:-.02em}
+h1 em{color:var(--c1);font-style:italic;font-weight:400}
+header p{max-width:640px;color:var(--mute);margin:14px 0 0;font-size:18px}
+main{max-width:1240px;margin:0 auto;padding:20px 24px 60px;display:grid;grid-template-columns:330px 1fr;gap:24px}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;align-self:start}
+.panel h3{font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:20px 0 10px;font-family:"IBM Plex Mono",monospace;font-weight:500}
+.panel h3:first-child{margin-top:0}
+.row{display:grid;grid-template-columns:1fr 104px;gap:8px;align-items:center;margin:6px 0}
+label{font-size:12px;color:var(--ink)}
+label small{color:var(--mute)}
+input[type=number],select{width:100%;font-size:13px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.row.full{grid-template-columns:1fr}
+.chk{display:flex;gap:8px;align-items:center;font-size:12px;margin:8px 0}
+.hide{display:none!important}
+.metrics{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:18px}
+.m{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.m .k{font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.08em}
+.m .v{font-size:26px;font-weight:600;margin-top:2px}
+.m .v small{font-size:13px;color:var(--mute);font-weight:400;font-family:"IBM Plex Mono",monospace}
+.chart{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px 10px;margin-bottom:18px}
+.chart h2{margin:0 0 4px;font-size:20px;font-weight:600}
+.chart .legend{font-family:"IBM Plex Mono",monospace;font-size:11px;color:var(--mute);display:flex;gap:16px;flex-wrap:wrap;margin-bottom:6px}
+.legend i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px;border-radius:2px}
+canvas{width:100%;display:block}
+#c1{height:340px}#c2{height:210px}
+#err{color:var(--c1);font-family:"IBM Plex Mono",monospace;font-size:13px;margin:0 0 12px}
+footer{max-width:1240px;margin:0 auto;padding:0 24px 40px;color:var(--mute);font-size:14px}
+</style>
+</head>
+<body>
+<header>
+<h1>Pharma<em>Sim</em></h1>
+<p>A pharmacokinetic simulator. Pick a dose, a route and a body model, then watch how the drug moves through the body. Everything below is computed live in your browser.</p>
+</header>
+<main>
+<section class="panel" id="panel">
+<h3>Body and drug</h3>
+<div class="row"><label>Route</label><select id="route"><option value="bolus">IV bolus</option><option value="infusion">IV infusion</option><option value="oral" selected>Oral</option></select></div>
+<div class="row" data-if="notoral"><label>Body model</label><select id="model"><option value="one">One compartment</option><option value="two" selected>Two compartment</option></select></div>
+<div class="row"><label>Weight <small>kg</small></label><input type="number" id="wt" value="70" step="1"></div>
+<div class="row"><label>Clearance <small>L/h, 70 kg</small></label><input type="number" id="clStd" value="5" step="0.5"></div>
+<div class="row"><label>Volume <small>L, 70 kg</small></label><input type="number" id="vStd" value="40" step="1"></div>
+<div class="row" data-if="two"><label>k12 <small>1/h</small></label><input type="number" id="k12" value="0.3" step="0.05"></div>
+<div class="row" data-if="two"><label>k21 <small>1/h</small></label><input type="number" id="k21" value="0.2" step="0.05"></div>
+<div class="row" data-if="oral"><label>ka <small>1/h</small></label><input type="number" id="ka" value="1" step="0.1"></div>
+<div class="row" data-if="oral"><label>Bioavailability F</label><input type="number" id="f" value="1" step="0.05"></div>
+<h3>Dosing</h3>
+<div class="row"><label>Dose <small>mg</small></label><input type="number" id="dose" value="100" step="10"></div>
+<div class="row"><label>Interval <small>h</small></label><input type="number" id="tau" value="8" step="1"></div>
+<div class="row"><label>Number of doses</label><input type="number" id="n" value="3" step="1"></div>
+<div class="row" data-if="inf"><label>Infusion time <small>h</small></label><input type="number" id="tinf" value="1" step="0.5"></div>
+<div class="row"><label>Follow-up <small>h</small></label><input type="number" id="follow" value="24" step="2"></div>
+<div class="chk"><input type="checkbox" id="load"><label for="load">Loading dose to reach target</label></div>
+<div class="row" data-if="load"><label>Target <small>mg/L</small></label><input type="number" id="cT" value="3" step="0.5"></div>
+<div class="row"><label>Window low <small>mg/L</small></label><input type="number" id="cLow" value="1" step="0.5"></div>
+<div class="row"><label>Window high <small>mg/L</small></label><input type="number" id="cHigh" value="5" step="0.5"></div>
+<h3>Numerical solver</h3>
+<div class="row"><label>Method</label><select id="solver"><option value="euler">Euler</option><option value="rk4" selected>Runge-Kutta 4</option><option value="rk45">RK45 adaptive</option></select></div>
+<div class="row"><label>Step <small>h</small></label><input type="number" id="h" value="0.1" step="0.05"></div>
+<div class="row" data-if="rk45"><label>Tolerance</label><input type="number" id="tol" value="0.000001" step="any"></div>
+<div class="row" data-if="rk45"><label>Min step</label><input type="number" id="hmin" value="0.0001" step="any"></div>
+<div class="row" data-if="rk45"><label>Max step</label><input type="number" id="hmax" value="1" step="any"></div>
+<div class="chk"><input type="checkbox" id="compare"><label for="compare">Compare all three solvers</label></div>
+<h3>Effect</h3>
+<div class="row"><label>Effect model</label><select id="effect"><option value="emax" selected>Emax</option><option value="linear">Linear</option><option value="none">None</option></select></div>
+<div class="row" data-if="eff"><label>E0</label><input type="number" id="e0" value="0" step="1"></div>
+<div class="row" data-if="emax"><label>Emax</label><input type="number" id="emax" value="100" step="5"></div>
+<div class="row" data-if="emax"><label>EC50 <small>mg/L</small></label><input type="number" id="ec50" value="2" step="0.5"></div>
+<div class="row" data-if="emax"><label>Hill gamma</label><input type="number" id="gamma" value="1" step="0.5"></div>
+<div class="row" data-if="lin"><label>Slope</label><input type="number" id="slope" value="10" step="1"></div>
+<div class="chk" data-if="eff"><input type="checkbox" id="delayed"><label for="delayed">Delayed effect (effect site)</label></div>
+<div class="row" data-if="ce"><label>ke0 <small>1/h</small></label><input type="number" id="ke0" value="0.5" step="0.1"></div>
+</section>
+<section>
+<p id="err"></p>
+<div class="metrics" id="metrics"></div>
+<div class="chart"><h2>Drug concentration</h2><div class="legend" id="leg1"></div><canvas id="c1"></canvas></div>
+<div class="chart" id="effBox"><h2>Effect</h2><div class="legend" id="leg2"></div><canvas id="c2"></canvas></div>
+</section>
+</main>
+<footer>Built from a Java project: compartment models, Euler, RK4 and Dormand-Prince RK45 solvers, Emax and linear effect models, and the PK measures (Cmax, Tmax, AUC, half-life, accumulation, time in window). The simulation logic here is a direct port of that code.</footer>
+<script>
+const $=id=>document.getElementById(id);
+const num=id=>parseFloat($(id).value);
+function readCfg(){
+ const c={route:$("route").value,model:$("model").value,solver:$("solver").value,effect:$("effect").value,delayed:$("delayed").checked,load:$("load").checked};
+ ["wt","clStd","vStd","k12","k21","ka","f","dose","tau","n","tinf","follow","cT","cLow","cHigh","h","tol","hmin","hmax","e0","emax","ec50","gamma","slope","ke0"].forEach(k=>c[k]=num(k));
+ return c;
+}
+function check(c){
+ const bad=(ok,m)=>{if(!ok)throw new Error(m)};
+ bad(c.wt>0,"Weight must be greater than 0");
+ bad(c.clStd>0,"Clearance must be greater than 0");
+ bad(c.vStd>0,"Volume must be greater than 0");
+ bad(c.k12>=0&&c.k21>=0,"k12 and k21 must not be negative");
+ bad(c.dose>0,"Dose must be greater than 0");
+ bad(c.tau>0,"Interval must be greater than 0");
+ bad(Number.isInteger(c.n)&&c.n>=1,"Number of doses must be a whole number, 1 or more");
+ bad(c.follow>=0,"Follow-up must not be negative");
+ bad(c.h>0,"Step must be greater than 0");
+ if(c.route==="infusion")bad(c.tinf>0,"Infusion time must be greater than 0");
+ if(c.route==="oral"){bad(c.ka>0,"ka must be greater than 0");bad(c.f>0&&c.f<=1,"F must be in (0, 1]")}
+ if(c.delayed&&c.effect!=="none")bad(c.ke0>0,"ke0 must be greater than 0");
+ if(c.effect==="emax"){bad(c.ec50>0,"EC50 must be greater than 0");bad(c.gamma>0,"gamma must be greater than 0")}
+ if(c.solver==="rk45"){bad(c.tol>0,"Tolerance must be greater than 0");bad(c.hmin>0,"Min step must be greater than 0");bad(c.hmax>=c.hmin,"Max step must be at least min step")}
+ if(c.load)bad(c.cT>0,"Target must be greater than 0");
+}
+function makeModel(c,p){
+ const oral=c.route==="oral",two=c.model==="two"||oral;
+ const n=oral?3:two?2:1,ci=oral?1:0,k10=p.cl/p.v,ce=c.delayed&&c.effect!=="none";
+ const m={n,ci,size:n+(ce?1:0),ce,v:p.v,oral};
+ m.conc=x=>x[ci]/p.v;
+ m.d=(x,rin,o)=>{
+  if(oral){o[0]=-c.ka*x[0];o[1]=rin+c.f*c.ka*x[0]-(k10+c.k12)*x[1]+c.k21*x[2];o[2]=c.k12*x[1]-c.k21*x[2]}
+  else if(two){o[0]=rin-(k10+c.k12)*x[0]+c.k21*x[1];o[1]=c.k12*x[0]-c.k21*x[1]}
+  else o[0]=rin-k10*x[0];
+  if(ce)o[n]=c.ke0*(x[ci]/p.v-x[n]);
+ };
+ m.dose=(x,d)=>{if(c.route==="bolus")x[ci]+=d;else if(oral)x[0]+=d};
+ return m;
+}
+function euler(c){return(m,t0,x0,t1,rin)=>{const x=x0.slice(),k=new Array(x.length);let t=t0;while(t1-t>1e-12){const s=Math.min(c.h,t1-t);m.d(x,rin,k);for(let i=0;i<x.length;i++)x[i]+=s*k[i];t+=s}return x}}
+function rk4(c){return(m,t0,x0,t1,rin)=>{const x=x0.slice(),N=x.length,k1=[],k2=[],k3=[],k4=[],tmp=[];let t=t0;
+ while(t1-t>1e-12){const s=Math.min(c.h,t1-t);
+  m.d(x,rin,k1);for(let i=0;i<N;i++)tmp[i]=x[i]+s/2*k1[i];
+  m.d(tmp,rin,k2);for(let i=0;i<N;i++)tmp[i]=x[i]+s/2*k2[i];
+  m.d(tmp,rin,k3);for(let i=0;i<N;i++)tmp[i]=x[i]+s*k3[i];
+  m.d(tmp,rin,k4);for(let i=0;i<N;i++)x[i]+=s/6*(k1[i]+2*k2[i]+2*k3[i]+k4[i]);
+  t+=s}return x}}
+const A=[[],[1/5],[3/40,9/40],[44/45,-56/15,32/9],[19372/6561,-25360/2187,64448/6561,-212/729],[9017/3168,-355/33,46732/5247,49/176,-5103/18656]];
+const CC=[0,1/5,3/10,4/5,8/9,1],B5=[35/384,0,500/1113,125/192,-2187/6784,11/84],B4=[5179/57600,0,7571/16695,393/640,-92097/339200,187/2100,1/40];
+function rk45(c){const cl=h=>Math.min(c.hmax,Math.max(c.hmin,h));
+ return(m,t0,x0,t1,rin)=>{const x=x0.slice(),N=x.length,k=[0,1,2,3,4,5,6].map(()=>new Array(N).fill(0)),xs=[],x5=[],x4=[];let t=t0,h=cl(c.h);
+ while(t1-t>1e-12){const s=Math.min(h,t1-t);
+  m.d(x,rin,k[0]);
+  for(let q=1;q<=5;q++){for(let i=0;i<N;i++){let sum=0;for(let j=0;j<q;j++)sum+=A[q][j]*k[j][i];xs[i]=x[i]+s*sum}m.d(xs,rin,k[q])}
+  for(let i=0;i<N;i++){let sum=0;for(let j=0;j<6;j++)sum+=B5[j]*k[j][i];x5[i]=x[i]+s*sum}
+  m.d(x5,rin,k[6]);
+  for(let i=0;i<N;i++){let sum=0;for(let j=0;j<7;j++)sum+=B4[j]*k[j][i];x4[i]=x[i]+s*sum}
+  const atMin=s<=c.hmin*(1+1e-9);let fin=true;
+  for(let i=0;i<N;i++)if(!isFinite(x5[i])||!isFinite(x4[i]))fin=false;
+  if(!fin&&atMin)throw new Error("RK45 gave a non-finite value at t = "+t.toFixed(3)+" h. Check the inputs.");
+  let err=Infinity;
+  if(fin){err=0;for(let i=0;i<N;i++){const e=Math.abs(x5[i]-x4[i])/Math.max(Math.abs(x5[i]),1e-9);if(e>err)err=e}}
+  let f=5;if(err>0)f=Math.min(5,Math.max(.2,.9*Math.pow(c.tol/err,.2)));
+  const hn=cl(s*f);
+  if(fin&&(err<=c.tol||atMin)){for(let i=0;i<N;i++)x[i]=x5[i];t+=s}
+  h=hn}
+ return x}}
+const SOLVERS={euler,rk4,rk45};
+function simulate(c,solverName){
+ const p={cl:c.clStd*Math.pow(c.wt/70,.75),v:c.vStd*c.wt/70};
+ const m=makeModel(c,p),step=SOLVERS[solverName](c);
+ const first=c.load?c.cT*p.v/(c.route==="oral"?c.f:1):c.dose;
+ const eff=c.effect==="emax"?q=>{q=Math.max(q,0);const g=Math.pow(q,c.gamma);return c.e0+c.emax*g/(Math.pow(c.ec50,c.gamma)+g)}:c.effect==="linear"?q=>c.e0+c.slope*q:null;
+ const inf=c.route==="infusion",N=c.n,tau=c.tau,tinf=c.tinf;
+ const lastStart=(N-1)*tau,tEnd=lastStart+(inf?tinf:0)+c.follow;
+ const rate=t=>{if(!inf)return 0;let r=0,k=Math.min(N-1,Math.floor((t+1e-9)/tau));while(k>=0){if(k*tau+tinf<=t+1e-9)break;r+=(k===0?first:c.dose)/tinf;k--}return r};
+ let ev=[];for(let k=0;k<N;k++){ev.push(k*tau);if(inf)ev.push(k*tau+tinf)}ev.push(tEnd);ev.sort((a,b)=>a-b);
+ ev=ev.filter((v,i)=>i===0||v-ev[i-1]>1e-9);
+ const R={t:[],c:[],pre:[],e:[],ce:[],first,lastStart,tEnd,p};
+ let x=new Array(m.size).fill(0),t=0,nd=0;
+ const rec=(tt,pre)=>{const cc=m.conc(x);R.t.push(tt);R.c.push(cc);R.pre.push(pre);
+  if(eff){R.e.push(eff(m.ce?x[m.n]:cc))}if(m.ce)R.ce.push(x[m.n])};
+ for(const et of ev){
+  while(et-t>1e-12){const nt=(et-t<=c.h+1e-9)?et:t+c.h;x=step(m,t,x,nt,rate(t));t=nt;
+   rec(t,!inf&&nd<N&&nd*tau<=et+1e-9&&t>=et)}
+  t=et;let given=0;
+  while(nd<N&&nd*tau<=et+1e-9){m.dose(x,nd===0?first:c.dose);nd++;given++}
+  if(given>0&&(!inf||t===0))rec(t,false);
+ }
+ R.hasEff=!!eff;R.hasCe=m.ce;
+ return R;
+}
+function analyze(R,c){
+ const t=R.t,y=R.c;let cmax=-Infinity,bi=0;
+ y.forEach((v,i)=>{if(v>cmax)cmax=v;if(v>y[bi])bi=i});
+ let auc=0;for(let i=0;i<t.length-1;i++)auc+=(y[i]+y[i+1])/2*(t[i+1]-t[i]);
+ let hl=NaN;
+ if(t.length>=5){const tl=R.lastStart+(c.route==="infusion"?c.tinf:0);let ok=true,ts=[],ls=[];
+  for(let j=0;j<5;j++){const i=t.length-5+j;if(t[i]<tl-1e-9||!(y[i]>0)){ok=false;break}ts.push(t[i]);ls.push(Math.log(y[i]))}
+  if(ok){const tb=ts.reduce((a,b)=>a+b)/5,yb=ls.reduce((a,b)=>a+b)/5;let nu=0,de=0;for(let j=0;j<5;j++){nu+=(ts[j]-tb)*(ls[j]-yb);de+=(ts[j]-tb)**2}
+   if(de>0&&nu/de<0)hl=Math.LN2/(-nu/de)}}
+ const peak=(a,b)=>{let m=-Infinity;for(let i=0;i<t.length;i++)if(t[i]>=a&&t[i]<b&&y[i]>m)m=y[i];return m};
+ const e=1e-9,f1=peak(-e,c.tau-e),f2=peak(R.lastStart-e,R.lastStart+c.tau-e);
+ const acc=(!(f1>0)||!isFinite(f2))?NaN:f2/f1;
+ let lo=0,mid=0,hi=0;
+ for(let i=0;i<t.length-1;i++){const ta=t[i],tb=t[i+1],ca=y[i],cb=y[i+1];if(tb<=ta)continue;
+  const mn=Math.min(ca,cb),mx=Math.max(ca,cb),cr=[];
+  if(mn<c.cLow&&c.cLow<mx)cr.push(ta+(c.cLow-ca)/(cb-ca)*(tb-ta));
+  if(mn<c.cHigh&&c.cHigh<mx)cr.push(ta+(c.cHigh-ca)/(cb-ca)*(tb-ta));
+  cr.sort((a,b)=>a-b);let s=ta;
+  for(let q=0;q<=cr.length;q++){const en=q<cr.length?cr[q]:tb,dt=en-s;
+   if(dt>0){const cm=ca+(cb-ca)/(tb-ta)*((s+en)/2-ta);if(cm<c.cLow)lo+=dt;else if(cm<=c.cHigh)mid+=dt;else hi+=dt}s=en}}
+ const css=(c.route==="oral"?c.f:1)*c.dose/(R.p.cl*c.tau);
+ const maxE=R.hasEff?Math.max(...R.e):NaN;
+ return{cmax,tmax:t[bi],auc,hl,acc,lo,mid,hi,css,maxE};
+}
+const fmt=(v,d=2)=>isFinite(v)?(Math.abs(v)>=1000?v.toFixed(0):v.toFixed(d)):"n/a";
+function cards(a,R,c){
+ const list=[["Cmax",fmt(a.cmax),"mg/L"],["Tmax",fmt(a.tmax),"h"],["AUC",fmt(a.auc),"mg·h/L"],["Half-life",fmt(a.hl),"h"],["Accumulation",fmt(a.acc),"×"],["Css average",fmt(a.css),"mg/L"],["First dose",fmt(R.first,1),"mg"],["In window",fmt(a.mid,1),"h of "+fmt(a.lo+a.mid+a.hi,0)]];
+ if(R.hasEff)list.push(["Peak effect",fmt(a.maxE,1),""]);
+ $("metrics").innerHTML=list.map(([k,v,u])=>`<div class="m"><div class="k">${k}</div><div class="v">${v} <small>${u}</small></div></div>`).join("");
+}
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function ticks(a,b,n){const s=(b-a)/n,m=Math.pow(10,Math.floor(Math.log10(s))),r=s/m,st=(r<1.5?1:r<3?2:r<7?5:10)*m,o=[];for(let v=Math.ceil(a/st-1e-9)*st;v<=b+1e-9;v+=st)o.push(+v.toPrecision(10));return o}
+function draw(cv,series,band,hx){
+ const dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;
+ const g=cv.getContext("2d");g.scale(dpr,dpr);
+ const L=46,Rr=12,T=10,B=26,xs=series[0].x,xmax=Math.max(...xs),all=series.flatMap(s=>s.y);
+ let y0=Math.min(0,...all),y1=Math.max(...all,band?band[1]:0)*1.08||1;
+ const X=v=>L+v/xmax*(W-L-Rr),Y=v=>T+(1-(v-y0)/(y1-y0))*(H-T-B);
+ g.font="11px 'IBM Plex Mono',monospace";g.lineWidth=1;
+ if(band){g.fillStyle=css("--band");g.fillRect(L,Y(band[1]),W-L-Rr,Y(band[0])-Y(band[1]))}
+ g.strokeStyle=css("--line");g.fillStyle=css("--mute");g.textAlign="right";
+ ticks(y0,y1,5).forEach(v=>{g.beginPath();g.moveTo(L,Y(v));g.lineTo(W-Rr,Y(v));g.stroke();g.fillText(+v.toPrecision(3),L-6,Y(v)+4)});
+ g.textAlign="center";
+ ticks(0,xmax,8).forEach(v=>g.fillText(v,X(v),H-8));
+ series.forEach(s=>{g.beginPath();g.strokeStyle=s.color;g.lineWidth=s.w||2.2;g.setLineDash(s.dash||[]);
+  s.x.forEach((v,i)=>i?g.lineTo(X(v),Y(s.y[i])):g.moveTo(X(v),Y(s.y[i])));g.stroke()});
+ g.setLineDash([]);
+ if(hx!=null){const tv=Math.min(xmax,Math.max(0,(hx-L)/(W-L-Rr)*xmax));
+  g.strokeStyle=css("--mute");g.beginPath();g.moveTo(X(tv),T);g.lineTo(X(tv),H-B);g.stroke();
+  const lines=["t = "+tv.toFixed(2)+" h"];
+  series.forEach(s=>{let b=0;for(let i=0;i<s.x.length;i++)if(Math.abs(s.x[i]-tv)<Math.abs(s.x[b]-tv))b=i;
+   g.fillStyle=s.color;g.beginPath();g.arc(X(s.x[b]),Y(s.y[b]),3.5,0,7);g.fill();lines.push(s.name+": "+(+s.y[b].toPrecision(4)))});
+  const bw=Math.max(...lines.map(l=>l.length))*6.8+16,bx=X(tv)>W/2?X(tv)-bw-10:X(tv)+10;
+  g.fillStyle=css("--card");g.strokeStyle=css("--line");g.fillRect(bx,T+4,bw,lines.length*15+8);g.strokeRect(bx,T+4,bw,lines.length*15+8);
+  g.fillStyle=css("--ink");g.textAlign="left";lines.forEach((l,i)=>g.fillText(l,bx+8,T+20+i*15))}
+}
+function legend(el,items){el.innerHTML=items.map(([c,n,d])=>`<span><i style="background:${c}${d?";opacity:.6":""}"></i>${n}</span>`).join("")}
+let S1=[],S2=[],band=null;
+function run(){
+ const flags={oral:$("route").value==="oral",inf:$("route").value==="infusion",notoral:$("route").value!=="oral"};
+ flags.two=flags.oral||$("model").value==="two";
+ flags.rk45=$("solver").value==="rk45";flags.load=$("load").checked;
+ flags.eff=$("effect").value!=="none";flags.emax=$("effect").value==="emax";flags.lin=$("effect").value==="linear";
+ flags.ce=flags.eff&&$("delayed").checked;
+ document.querySelectorAll("[data-if]").forEach(e=>e.classList.toggle("hide",!flags[e.dataset.if]));
+ $("err").textContent="";
+ try{
+  const c=readCfg();check(c);
+  const R=simulate(c,c.solver),a=analyze(R,c);cards(a,R,c);
+  band=[c.cLow,c.cHigh];
+  if($("compare").checked){
+   const Re=simulate(c,"euler"),R4=simulate(c,"rk4"),R5=simulate(c,"rk45");
+   S1=[{x:Re.t,y:Re.c,color:css("--c3"),dash:[6,4],name:"Euler",w:1.8},{x:R4.t,y:R4.c,color:css("--c2"),name:"RK4",w:1.8},{x:R5.t,y:R5.c,color:css("--c1"),name:"RK45",w:2.4}];
+   legend($("leg1"),[[css("--c3"),"Euler",1],[css("--c2"),"RK4"],[css("--c1"),"RK45"],[css("--c2"),"shaded = target window",1]]);
+  }else{
+   S1=[{x:R.t,y:R.c,color:css("--c1"),name:"C (mg/L)"}];
+   legend($("leg1"),[[css("--c1"),"concentration, "+({euler:"Euler",rk4:"RK4",rk45:"RK45"})[c.solver]+" solver"],[css("--c2"),"shaded = target window",1]]);
+  }
+  $("effBox").classList.toggle("hide",!R.hasEff);
+  S2=[];
+  if(R.hasEff){S2=[{x:R.t,y:R.e,color:css("--c2"),name:"Effect"}];
+   const lg=[[css("--c2"),"effect"]];
+   if(R.hasCe){S2.push({x:R.t,y:R.ce,color:css("--c3"),dash:[5,4],name:"Ce",w:1.8});lg.push([css("--c3"),"effect-site Ce (mg/L), plotted on the same axis",1])}
+   legend($("leg2"),lg)}
+  paint();
+ }catch(e){$("err").textContent=e.message}
+}
+function paint(h1,h2){if(S1.length)draw($("c1"),S1,band,h1);if(S2.length)draw($("c2"),S2,null,h2)}
+[["c1"],["c2"]].forEach(([id],i)=>{const cv=$(id);
+ cv.addEventListener("mousemove",e=>{const x=e.clientX-cv.getBoundingClientRect().left;i?paint(null,x):paint(x,null)});
+ cv.addEventListener("mouseleave",()=>paint())});
+document.querySelectorAll("input,select").forEach(e=>e.addEventListener("input",run));
+window.addEventListener("resize",()=>paint());
+run();
+</script>
+</body>
+</html>

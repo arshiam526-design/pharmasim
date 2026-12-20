@@ -1,6 +1,9 @@
 const tabs = Array.from(document.querySelectorAll(".tab"));
 const panels = Array.from(document.querySelectorAll(".panel"));
-const classPath = "/app/pharmasim.jar:/app/jfreechart.jar";
+const pageBase = new URL(".", window.location.href);
+const classPath = ["pharmasim.jar", "jfreechart.jar"]
+  .map((jar) => `/app${new URL(jar, pageBase).pathname}`)
+  .join(":");
 let runtimePromise;
 let displayCreated = false;
 let simulatorStarted = false;
@@ -102,7 +105,7 @@ async function loadSources() {
   const list = document.getElementById("file-list");
   const code = document.getElementById("source-code");
   try {
-    const response = await fetch("source-files.json");
+    const response = await fetch(new URL("source-files.json", pageBase));
     if (!response.ok) throw new Error(`Could not load source file list (HTTP ${response.status}).`);
     const files = await response.json();
     document.getElementById("source-count").textContent = `${files.length} JAVA FILES`;
@@ -132,7 +135,7 @@ async function selectSource(name, button) {
   code.className = "language-java";
   code.textContent = "Loading source…";
   try {
-    const response = await fetch(`source/${encodeURIComponent(name)}`);
+    const response = await fetch(new URL(`source/${encodeURIComponent(name)}`, pageBase));
     if (!response.ok) throw new Error(`Could not load ${name} (HTTP ${response.status}).`);
     code.textContent = await response.text();
     if (window.hljs) hljs.highlightElement(code);
